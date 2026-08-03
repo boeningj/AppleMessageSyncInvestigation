@@ -16,23 +16,25 @@ LOGS_DIR = PROJECT_ROOT / "logs"
 OUTPUT_DIR = PROJECT_ROOT / "output"
 
 SEARCH_TERMS_FILE = PROJECT_ROOT / "search_terms.txt"
+EXCLUDE_TERMS_FILE = PROJECT_ROOT / "exclude_terms.txt"
 LOG_FILE = LOGS_DIR / "system_logs.jsonl"
+SEARCH_RESULTS_FILE = OUTPUT_DIR / "search_results.txt"
 
 
-def load_search_terms(config_file: Path) -> list[str]:
+def load_terms(config_file: Path) -> list[str]:
     """
-    Load search terms from a text file.
+    Load terms from a text file.
 
     Blank lines are ignored.
     """
 
-    search_terms = []
+    terms = []
 
     with config_file.open("r", encoding="utf-8") as file:
         for line in file:
             line = line.strip()
 
             if line:
-                search_terms.append(line)
+                terms.append(line)
 
-    return search_terms
+    return terms

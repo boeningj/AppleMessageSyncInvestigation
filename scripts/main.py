@@ -5,9 +5,11 @@ Main entry point.
 """
 
 from config import (
+    EXCLUDE_TERMS_FILE,
     LOG_FILE,
+    SEARCH_RESULTS_FILE,
     SEARCH_TERMS_FILE,
-    load_search_terms,
+    load_terms,
 )
 
 from search_engine import SearchEngine
@@ -18,7 +20,7 @@ def print_banner() -> None:
 
     print("=" * 60)
     print(" Apple Message Sync Investigation")
-    print(" Version 0.1")
+    print(" Version 0.3")
     print("=" * 60)
     print()
 
@@ -30,19 +32,19 @@ def main() -> None:
     #
     # Load configuration
     #
-
     print("Loading search terms...")
 
-    search_terms = load_search_terms(SEARCH_TERMS_FILE)
+    search_terms = load_terms(SEARCH_TERMS_FILE)
+    exclude_terms = load_terms(EXCLUDE_TERMS_FILE)
 
     print(f"Found {len(search_terms)} search terms.")
+    print(f"Found {len(exclude_terms)} exclude terms.")
     print()
 
     #
     # Initialize search engine
     #
-
-    search_engine = SearchEngine(LOG_FILE)
+    search_engine = SearchEngine(LOG_FILE, SEARCH_RESULTS_FILE)
 
     print("Checking log file...")
 
@@ -56,7 +58,17 @@ def main() -> None:
     print(f"Log file size: {file_size:,} bytes")
     print()
 
-    print("Ready.")
+    #
+    # Analyze the log file schema
+    #    
+    search_engine.analyze_schema()
+
+    print()
+
+    #
+    # Search for interesting records
+    #
+    search_engine.search(search_terms, exclude_terms)
 
 
 if __name__ == "__main__":
