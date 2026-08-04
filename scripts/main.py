@@ -7,6 +7,7 @@ Main entry point.
 from config import (
     EXCLUDE_TERMS_FILE,
     LOG_FILE,
+    REQUIRED_FILTERS_FILE,
     SEARCH_RESULTS_FILE,
     SEARCH_TERMS_FILE,
     load_terms,
@@ -20,7 +21,7 @@ def print_banner() -> None:
 
     print("=" * 60)
     print(" Apple Message Sync Investigation")
-    print(" Version 0.3")
+    print(" Version 0.4")
     print("=" * 60)
     print()
 
@@ -36,9 +37,11 @@ def main() -> None:
 
     search_terms = load_terms(SEARCH_TERMS_FILE)
     exclude_terms = load_terms(EXCLUDE_TERMS_FILE)
+    required_filters = load_terms(REQUIRED_FILTERS_FILE)
 
     print(f"Found {len(search_terms)} search terms.")
     print(f"Found {len(exclude_terms)} exclude terms.")
+    print(f"Found {len(required_filters)} required filters.")
     print()
 
     #
@@ -68,7 +71,7 @@ def main() -> None:
     #
     # Search for interesting records
     #
-    search_engine.search(search_terms, exclude_terms)
+    search_engine.search(search_terms, exclude_terms, required_filters)
 
 
 if __name__ == "__main__":

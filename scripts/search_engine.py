@@ -73,7 +73,7 @@ class SearchEngine:
     #
     # Search
     #
-    def search(self, search_terms: list[str], exclude_terms: list[str]) -> None:
+    def search(self, search_terms: list[str], exclude_terms: list[str], required_filters: list[str]) -> None:
         """
         Search the log for the supplied search terms.
         """
@@ -92,6 +92,11 @@ class SearchEngine:
             print(f"  - {term}")
         print()
 
+        print("Required Filters:")
+        for filter_term in required_filters:
+            print(f"  - {filter_term}")
+        print()
+
         records_scanned = 0
         matches_found = 0
         excluded_records = 0
@@ -99,6 +104,9 @@ class SearchEngine:
         # Counter automatically initializes missing keys to zero,
         # making it ideal for collecting statistics.
         search_term_matches = Counter()
+
+        # Counts each unique log message that matched our search.
+        message_matches = Counter()        
         
         with (
             self.log_file.open("r", encoding="utf-8") as log_file,
@@ -143,25 +151,61 @@ class SearchEngine:
                     excluded_records += 1
                     continue
 
+                #
+                # Skip records that don't match any required filters.
+                #
+                required_match = False
+
+                for filter_term in required_filters:
+
+                    if filter_term.lower() in searchable_text:
+
+                        required_match = True
+                        break
+
+                if not required_match:
+                    continue
+
+                #
+                # Tracks whether this record matched at least one search term.
+                #
+                record_matched = False
+
                 for search_term in search_terms:
 
-                    if search_term.lower() in searchable_text:
+                    if search_term.lower() not in searchable_text:
+                        continue
 
-                        matches_found += 1
-                        search_term_matches[search_term] += 1
+                    #
+                    # Count every matching search term.
+                    #
+                    search_term_matches[search_term] += 1
 
-                        results_file.write("=" * 80 + "\n")
-                        results_file.write(f"Match #{matches_found}\n")
-                        results_file.write("=" * 80 + "\n")
-                        results_file.write(f"Search Term : {search_term}\n")
-                        results_file.write(f"Timestamp   : {record.get('timestamp', '')}\n")
-                        results_file.write(f"Process     : {record.get('process', '')}\n")
-                        results_file.write(f"Subsystem   : {record.get('subsystem', '')}\n")
-                        results_file.write(f"Library     : {record.get('library', '')}\n")
-                        results_file.write(f"Message     : {record.get('message', '')}\n")
-                        results_file.write("\n")
+                    #
+                    # Only write the record once.
+                    #
+                    if record_matched:
+                        continue
 
-                        break
+                    record_matched = True
+                    matches_found += 1
+
+                    #
+                    # Count each unique log message.
+                    #
+                    message = str(record.get("message", "")).strip()
+                    message_matches[message] += 1                    
+
+                    results_file.write("=" * 80 + "\n")
+                    results_file.write(f"Match #{matches_found}\n")
+                    results_file.write("=" * 80 + "\n")
+                    results_file.write(f"Search Term : {search_term}\n")
+                    results_file.write(f"Timestamp   : {record.get('timestamp', '')}\n")
+                    results_file.write(f"Process     : {record.get('process', '')}\n")
+                    results_file.write(f"Subsystem   : {record.get('subsystem', '')}\n")
+                    results_file.write(f"Library     : {record.get('library', '')}\n")
+                    results_file.write(f"Message     : {record.get('message', '')}\n")
+                    results_file.write("\n")
 
         print()
         print("=" * 60)
@@ -183,6 +227,15 @@ class SearchEngine:
         # most_common() returns items sorted from highest frequency to lowest frequency.
         for search_term, count in search_term_matches.most_common():
             print(f"{search_term:<25} {count:>10,}")
+        
+        print()
+        print("=" * 60)
+        print("Unique Log Messages")
+        print("=" * 60)
+        print()
+
+        for message, count in message_matches.most_common():
+            print(f"{count:>8,}  {message[:120]}")        
 
     #
     # Preview

@@ -15,8 +15,10 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 LOGS_DIR = PROJECT_ROOT / "logs"
 OUTPUT_DIR = PROJECT_ROOT / "output"
 
-SEARCH_TERMS_FILE = PROJECT_ROOT / "search_terms.txt"
+#SEARCH_TERMS_FILE = PROJECT_ROOT / "search_terms.txt"
+SEARCH_TERMS_FILE = PROJECT_ROOT / "search_terms_messages_sync.txt"
 EXCLUDE_TERMS_FILE = PROJECT_ROOT / "exclude_terms.txt"
+REQUIRED_FILTERS_FILE = PROJECT_ROOT / "required_filters.txt"
 LOG_FILE = LOGS_DIR / "system_logs.jsonl"
 SEARCH_RESULTS_FILE = OUTPUT_DIR / "search_results.txt"
 
