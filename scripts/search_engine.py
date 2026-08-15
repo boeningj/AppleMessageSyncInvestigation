@@ -3,22 +3,56 @@ Search engine for the Apple Message Sync Investigation project.
 """
 
 import json
-from collections import Counter
+from collections import Counter, deque
 from pathlib import Path
+from dataclasses import dataclass
 
+@dataclass
+class SearchMatch:
+    """
+    Represents a single matching record found during Pass 1.
+    """
+
+    record_number: int
+    timestamp: str
+    search_term: str
+    message: str
+
+@dataclass
+class ActiveContext:
+    """
+    Represents a match currently being built during Pass 2.
+    """
+
+    match_number: int
+    match: SearchMatch
+
+    before_records: list[tuple[int, dict]]
+    match_record: tuple[int, dict]
+    after_records: list[tuple[int, dict]]
+
+    after_remaining: int
+
+@dataclass
+class RequiredFilters:
+    """
+    Field-specific filters used to constrain log searches and context extraction.
+    """
+
+    process: str | None = None
+    library: str | None = None
+    subsystem: str | None = None
 
 class SearchEngine:
     """
     Performs searches against the decoded Apple unified log.
     """
 
-    #
-    # Constructor
-    #
-    def __init__(self, log_file: Path, results_file: Path):
-
+    def __init__(self, log_file: Path, results_file: Path, context_results_file: Path, required_filters: RequiredFilters):
         self.log_file = log_file
         self.results_file = results_file
+        self.context_results_file = context_results_file
+        self.required_filters = required_filters
 
     #
     # Validation
@@ -73,7 +107,7 @@ class SearchEngine:
     #
     # Search
     #
-    def search(self, search_terms: list[str], exclude_terms: list[str], required_filters: list[str]) -> None:
+    def search(self, search_terms: list[str], exclude_terms: list[str]) -> list[SearchMatch]:
         """
         Search the log for the supplied search terms.
         """
@@ -93,8 +127,16 @@ class SearchEngine:
         print()
 
         print("Required Filters:")
-        for filter_term in required_filters:
-            print(f"  - {filter_term}")
+
+        if self.required_filters.process:
+            print(f"  Process   : {self.required_filters.process}")
+
+        if self.required_filters.library:
+            print(f"  Library   : {self.required_filters.library}")
+
+        if self.required_filters.subsystem:
+            print(f"  Subsystem : {self.required_filters.subsystem}")
+
         print()
 
         records_scanned = 0
@@ -106,7 +148,9 @@ class SearchEngine:
         search_term_matches = Counter()
 
         # Counts each unique log message that matched our search.
-        message_matches = Counter()        
+        message_matches = Counter()
+
+        matches: list[SearchMatch] = []
         
         with (
             self.log_file.open("r", encoding="utf-8") as log_file,
@@ -152,18 +196,9 @@ class SearchEngine:
                     continue
 
                 #
-                # Skip records that don't match any required filters.
+                # Skip records that don't satisfy the configured field filters.
                 #
-                required_match = False
-
-                for filter_term in required_filters:
-
-                    if filter_term.lower() in searchable_text:
-
-                        required_match = True
-                        break
-
-                if not required_match:
+                if not self.record_matches_required_filters(record):
                     continue
 
                 #
@@ -173,6 +208,9 @@ class SearchEngine:
 
                 for search_term in search_terms:
 
+                    #
+                    # Skip records that don't contain the search term.
+                    #
                     if search_term.lower() not in searchable_text:
                         continue
 
@@ -182,7 +220,7 @@ class SearchEngine:
                     search_term_matches[search_term] += 1
 
                     #
-                    # Only write the record once.
+                    # Only write the record once (i.e. don't write the same log record multiple times if it contains more than one search term).
                     #
                     if record_matched:
                         continue
@@ -190,21 +228,45 @@ class SearchEngine:
                     record_matched = True
                     matches_found += 1
 
+                    # ============================================================
+                    # TEMPORARY DEBUG
+                    # Dump the first matching JSON record exactly as it exists
+                    # in system_logs.jsonl.
+                    # ============================================================
+                    #print()
+                    #print("=" * 80)
+                    #print("FULL JSON RECORD")
+                    #print("=" * 80)
+                    #print(json.dumps(record, indent=4, ensure_ascii=False))
+                    #print()
+                    #print("Stopping after first matching record.")
+                    #return []
+
+                    #
+                    # Get the log message and timestamp.
+                    #
+                    message = str(record.get("message", "")).strip()
+                    timestamp = str(record.get("timestamp", "")).strip()
+
+                    #
+                    # Save the match for Pass 2.
+                    #
+                    matches.append(SearchMatch(record_number=records_scanned, timestamp=timestamp, search_term=search_term, message=message))
+
                     #
                     # Count each unique log message.
                     #
-                    message = str(record.get("message", "")).strip()
                     message_matches[message] += 1                    
 
                     results_file.write("=" * 80 + "\n")
                     results_file.write(f"Match #{matches_found}\n")
                     results_file.write("=" * 80 + "\n")
                     results_file.write(f"Search Term : {search_term}\n")
-                    results_file.write(f"Timestamp   : {record.get('timestamp', '')}\n")
+                    results_file.write(f"Timestamp   : {timestamp}\n")
                     results_file.write(f"Process     : {record.get('process', '')}\n")
                     results_file.write(f"Subsystem   : {record.get('subsystem', '')}\n")
                     results_file.write(f"Library     : {record.get('library', '')}\n")
-                    results_file.write(f"Message     : {record.get('message', '')}\n")
+                    results_file.write(f"Message     : {message}\n")
                     results_file.write("\n")
 
         print()
@@ -235,7 +297,276 @@ class SearchEngine:
         print()
 
         for message, count in message_matches.most_common():
-            print(f"{count:>8,}  {message[:120]}")        
+            print(f"{count:>8,}  {message[:120]}")
+
+        return matches
+
+    #
+    # Context Extraction
+    #
+    def extract_context(self, matches: list[SearchMatch], before: int = 25, after: int = 25 ) -> None:
+        """
+        Pass 2
+
+        Extract surrounding context for each match found during Pass 1.
+        """
+
+        if not matches:
+            print("No matches found.")
+            return
+
+        print()
+        print("Extracting context...")
+        print()
+
+        print(f"Matches to process: {len(matches):,}")
+        print()
+
+        context_file = self.context_results_file
+
+        with (
+            self.log_file.open("r", encoding="utf-8") as log_file,
+            context_file.open("w", encoding="utf-8") as output_file):
+
+            output_file.write("Apple Message Sync Investigation\n")
+            output_file.write("=" * 80 + "\n")
+            output_file.write("Context Results\n")
+            output_file.write("=" * 80 + "\n")
+            output_file.write("\n")
+
+            history = deque(maxlen=before)
+
+            match_index = 0
+
+            active_contexts: list[ActiveContext] = []
+
+            for record_number, line in enumerate(log_file, start=1):
+
+                #
+                # Stop once we've created every context and all active
+                # contexts have collected their AFTER records.
+                #
+                if match_index >= len(matches) and not active_contexts:
+                    break
+
+                record = json.loads(line)
+
+                #
+                # Add this record to every active context.
+                #
+                completed_contexts: list[ActiveContext] = []
+
+                for context in active_contexts:
+
+                    context.after_records.append((record_number, record))
+                    context.after_remaining -= 1
+
+                    #
+                    # This context has collected all of its AFTER records.
+                    # Save it so it can be written to the output file after
+                    # we've finished processing this log record.
+                    #
+                    if context.after_remaining == 0:
+                        completed_contexts.append(context)
+
+                #
+                # Write completed contexts and remove them from the active list.
+                #
+                for context in completed_contexts:
+
+                    self.write_context(output_file, context)
+
+                    active_contexts.remove(context)
+
+                #
+                # Is this the next match?
+                #
+                if (match_index < len(matches) and record_number == matches[match_index].record_number):
+
+                    #
+                    # OLD IMPLEMENTATION
+                    #
+                    # match = matches[match_index]
+                    #
+                    # if (match_index + 1) % 25 == 0:
+                    #     print(f"  Processed {match_index + 1:,} of {len(matches):,} contexts...")
+                    #
+                    # self.write_match_header(output_file, match_index + 1, match)
+                    #
+                    # self.write_section_header(output_file, "BEFORE")
+                    #
+                    # for previous_record_number, previous_record in history:
+                    #     self.write_record(output_file, previous_record_number, previous_record)
+                    #
+                    # self.write_section_header(output_file, "MATCH")
+                    #
+                    # self.write_record(output_file, record_number, record)
+                    #
+                    # self.write_section_header(output_file, "AFTER")
+                    #
+                    # after_remaining = after
+                    #
+                    # match_index += 1
+
+                    match = matches[match_index]
+
+                    #
+                    # Report progress every 25 contexts.
+                    #
+                    if (match_index + 1) % 25 == 0:
+                        print(
+                            f"  Processed {match_index + 1:,} "
+                            f"of {len(matches):,} contexts..."
+                        )
+
+                    #
+                    # Create a new active context.
+                    #
+                    active_contexts.append(
+                        ActiveContext(
+                            match_number=match_index + 1,
+                            match=match,
+                            before_records=list(history),
+                            match_record=(record_number, record),
+                            after_records=[],
+                            after_remaining=after,
+                        )
+                    )
+
+                    match_index += 1
+
+                history.append((record_number, record))
+
+                if record_number % 500000 == 0:
+                    print(f"  Context scan: {record_number:,} records...")
+
+        print("Context extraction complete.")
+        print(f"Output written to: {context_file}")
+        print()
+
+    #
+    # Matches Required Filters
+    #
+    def record_matches_required_filters(self, record: dict) -> bool:
+        """
+        Returns True if the record satisfies all configured field filters.
+        """
+
+        if self.required_filters.process:
+
+            process = str(record.get("process", "")).lower()
+
+            if self.required_filters.process.lower() not in process:
+                return False
+
+        if self.required_filters.library:
+
+            library = str(record.get("library", "")).lower()
+
+            if self.required_filters.library.lower() not in library:
+                return False
+
+        if self.required_filters.subsystem:
+
+            subsystem = str(record.get("subsystem", "")).lower()
+
+            if self.required_filters.subsystem.lower() not in subsystem:
+                return False
+
+        return True
+
+    #
+    # Write Context
+    #
+    def write_context(self, output_file, context: ActiveContext) -> None:
+        """
+        Write a completed context to the output file.
+        """
+
+        #
+        # Match Header
+        #
+        self.write_match_header(output_file, context.match_number, context.match)
+
+        #
+        # BEFORE
+        #
+        self.write_section_header(output_file, "BEFORE")
+
+        #
+        # Only write records matching our required filters.
+        #
+        for record_number, record in context.before_records:
+
+            if self.record_matches_required_filters(record):
+                self.write_record(output_file, record_number, record)
+
+        #
+        # MATCH
+        #
+        self.write_section_header(output_file, "MATCH")
+
+        self.write_record(output_file, context.match_record[0], context.match_record[1])
+
+        #
+        # AFTER
+        #
+        self.write_section_header(output_file, "AFTER")
+
+        #
+        # Only write records matching our required filters.
+        #
+        for record_number, record in context.after_records:
+
+            if self.record_matches_required_filters(record):
+                self.write_record(output_file, record_number, record)
+
+        output_file.write("=" * 80 + "\n\n")
+
+    #
+    # Write Record
+    #
+    def write_record(self, output_file, record_number: int, record: dict) -> None:
+        """
+        Write a single log record to the output file.
+        """
+
+        output_file.write(f"Record    : {record_number}\n")
+        output_file.write(f"Timestamp : {record.get('timestamp', '')}\n")
+        output_file.write(f"Process   : {record.get('process', '')}\n")
+        output_file.write(f"Subsystem : {record.get('subsystem', '')}\n")
+        output_file.write(f"Library   : {record.get('library', '')}\n")
+        output_file.write(f"Message   : {record.get('message', '')}\n")
+        output_file.write("\n")
+
+    #
+    # Write Match Header
+    #
+    def write_match_header(self, output_file, match_number: int, match: SearchMatch) -> None:
+        """
+        Write the header for a context match.
+        """
+
+        output_file.write("=" * 80 + "\n")
+        output_file.write(f"Match #{match_number}\n")
+        output_file.write("=" * 80 + "\n")
+        output_file.write(f"Search Term : {match.search_term}\n")
+        output_file.write(f"Timestamp   : {match.timestamp}\n")
+        output_file.write(f"Record      : {match.record_number}\n")
+        output_file.write(f"Matched Msg : {match.message}\n")
+        output_file.write("\n")
+
+    #
+    # Write Section Header
+    #
+    def write_section_header(self, output_file, title: str) -> None:
+        """
+        Write a section header to the output file.
+        """
+
+        output_file.write("=" * 80 + "\n")
+        output_file.write(f"{title}\n")
+        output_file.write("=" * 80 + "\n\n")
 
     #
     # Preview

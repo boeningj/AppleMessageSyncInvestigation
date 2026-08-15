@@ -1,2 +1,1 @@
-CKError
-MessagesCloudSync
+Aborting after finishing batch

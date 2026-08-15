@@ -1,2 +1,4 @@
-imagent
-MessagesCloudSync.framework
+# Records must satisfy ALL configured field filters.
+# Leave a filter out to disable it.
+process=imagent
+#library=MessagesCloudSync.framework
