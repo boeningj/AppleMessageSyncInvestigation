@@ -9,6 +9,8 @@ v3.13.14 Documentation:  https://docs.python.org/3.13/index.html
 """
 
 from config import (
+    CONTEXT_EXTRACTION_AFTER,
+    CONTEXT_EXTRACTION_BEFORE,
     CONTEXT_RESULTS_FILE,
     EXCLUDE_TERMS_FILE,
     LOG_FILE,
@@ -90,7 +92,7 @@ def main() -> None:
     #
     matches = search_engine.search(search_terms, exclude_terms)
 
-    search_engine.extract_context(matches, before=500, after=500)
+    search_engine.extract_context(matches, before=CONTEXT_EXTRACTION_BEFORE, after=CONTEXT_EXTRACTION_AFTER,)
 
 
 if __name__ == "__main__":

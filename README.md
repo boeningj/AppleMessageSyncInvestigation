@@ -58,7 +58,6 @@ AppleMessageSyncInvestigation/
 ├── exclude_terms.txt
 ├── README.md
 ├── required_filters.txt
-├── requirements.txt
 ├── search_terms.txt
 ├── search_terms_context_database.txt
 └── search_terms_messages_sync.txt
@@ -301,6 +300,49 @@ Provides:
 - Exclusion-term loading
 - Required-filter loading
 - Output-file configuration
+- Context extraction configuration
+
+The number of log records included before and after each search match is
+configured using:
+
+```python
+CONTEXT_EXTRACTION_BEFORE = 500
+CONTEXT_EXTRACTION_AFTER = 500
+```
+
+These values control how many Unified Log records are included before and
+after each matching record during Pass 2 context extraction.
+
+### Investigation Profiles
+
+The project supports both broad searches and focused forensic investigations.
+
+The active search-term file and context-results file are selected in `scripts/config.py`.
+
+A broad search can use:
+
+```text
+search_terms.txt
+```
+
+This file contains multiple terms used for broader exploration of Unified Log activity.
+
+Focused investigations use topic-specific search-term and context-results
+files. Each focused investigation can use its own search-term file and
+context-results file:
+
+```text
+search_terms_<topic>.txt
+context_results_<topic>.txt
+```
+
+The search-term file defines the specific log messages or terms being
+investigated. Pass 1 identifies matching records, and Pass 2 extracts
+surrounding log context into the configured context-results file.
+
+Only one search-term file and one context-results file are active at a time.
+The active investigation is selected by configuring `SEARCH_TERMS_FILE` and
+`CONTEXT_RESULTS_FILE` in `scripts/config.py`.
 
 #### `scripts/main.py`
 

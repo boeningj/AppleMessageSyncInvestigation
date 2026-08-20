@@ -27,7 +27,8 @@ SEARCH_RESULTS_FILE = OUTPUT_DIR / "search_results.txt"
 #CONTEXT_RESULTS_FILE = PROJECT_ROOT / "output" / "context_results_attachmentManateeZone.txt"
 #CONTEXT_RESULTS_FILE = PROJECT_ROOT / "output" / "context_results_added_write_operation.txt"
 CONTEXT_RESULTS_FILE = PROJECT_ROOT / "output" / "context_results_abort_batch.txt"
-
+CONTEXT_EXTRACTION_BEFORE = 500
+CONTEXT_EXTRACTION_AFTER = 500
 
 def load_terms(config_file: Path) -> list[str]:
     """
